@@ -43,6 +43,10 @@ func (a *NextflowRunAdapter) EngineInfo() EngineInfo {
 }
 
 func (a *NextflowRunAdapter) PrepareRun(runID string, req SubmissionRequest, layout storage.Layout) (*PreparedRun, error) {
+	if err := a.EngineInfo().validateWorkflowTypeVersion(req.WorkflowTypeVersion); err != nil {
+		return nil, err
+	}
+
 	var nfParams source.NextflowEngineParams
 	if len(req.WorkflowEngineParameters) > 0 {
 		if err := json.Unmarshal(req.WorkflowEngineParameters, &nfParams); err != nil {

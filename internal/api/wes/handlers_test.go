@@ -1,13 +1,16 @@
 package wes
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/anuragxxd/conquest/internal/adapter"
@@ -133,9 +136,84 @@ func TestGetServiceInfoDefaults(t *testing.T) {
 	}
 }
 
-type wesRunStoreStub struct{}
+func TestSubmitRunWorkflowTypeVersion(t *testing.T) {
+	registry := adapter.NewRegistry(
+		adapter.NewNextflowRunAdapter(adapter.NextflowRunAdapterConfig{DefaultRunnerImage: "nf:default"}),
+		adapter.NewSnakemakeRunAdapter(adapter.SnakemakeRunAdapterConfig{
+			DefaultRunnerImage: "smk:default",
+			DefaultJobs:        32,
+		}),
+		adapter.NewWDLRunAdapter(adapter.WDLRunAdapterConfig{DefaultRunnerImage: "wdl:default"}),
+	)
+	for _, tc := range []struct {
+		workflowType string
+		version      string
+		wantStatus   int
+	}{
+		{"NFL", "DSL2", http.StatusOK},
+		{"NFL", "999.999", http.StatusBadRequest},
+		{"NFL", "24.10.4", http.StatusBadRequest}, // Engine version supplied as a DSL version.
+		{"SMK", "9.17.3", http.StatusOK},
+		{"SMK", "999.999", http.StatusBadRequest},
+		{"SMK", "7.32.4", http.StatusBadRequest}, // No runner configured for this version.
+		{"WDL", "1.1", http.StatusOK},
+		{"WDL", "999.999", http.StatusBadRequest},
+	} {
+		t.Run(tc.workflowType+"/"+tc.version, func(t *testing.T) {
+			runs := &wesRunStoreStub{}
+			ctrl := controller.NewRunController(runs, &wesTaskStoreStub{}, &wesEventStoreStub{},
+				storage.Layout{Bucket: "conquest", Version: "v1"}, registry, slog.Default())
+			var body bytes.Buffer
+			form := multipart.NewWriter(&body)
+			for key, value := range map[string]string{
+				"workflow_type":              tc.workflowType,
+				"workflow_type_version":      tc.version,
+				"workflow_url":               "https://github.com/org/repo",
+				"workflow_engine_parameters": `{"revision":"3c2cdc9823c2b4636e5e3e73e223878099ff5dc9","main_workflow_path":"main.wdl"}`,
+			} {
+				if err := form.WriteField(key, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := form.Close(); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/ga4gh/wes/v1/runs", &body)
+			req.Header.Set("Content-Type", form.FormDataContentType())
+			resp := httptest.NewRecorder()
+			NewHandler(ctrl, config.WESService{}).SubmitRun(resp, req)
 
-func (s *wesRunStoreStub) Create(context.Context, *domain.Run) error { return nil }
+			if resp.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d: %s", resp.Code, tc.wantStatus, resp.Body)
+			}
+			if tc.wantStatus == http.StatusOK {
+				if runs.created == nil || runs.created.WorkflowTypeVersion != tc.version {
+					t.Fatalf("expected persisted workflow version %q", tc.version)
+				}
+				return
+			}
+			if runs.created != nil {
+				t.Fatal("persisted a rejected run")
+			}
+			var response ErrorResponse
+			if err := json.Unmarshal(resp.Body.Bytes(), &response); err != nil {
+				t.Fatal(err)
+			}
+			if response.StatusCode != http.StatusBadRequest || !strings.Contains(response.Msg, "workflow_type_version") {
+				t.Fatalf("unexpected validation error: %+v", response)
+			}
+		})
+	}
+}
+
+type wesRunStoreStub struct {
+	created *domain.Run
+}
+
+func (s *wesRunStoreStub) Create(_ context.Context, run *domain.Run) error {
+	s.created = run
+	return nil
+}
 func (s *wesRunStoreStub) Get(context.Context, string) (*domain.Run, error) {
 	return nil, nil
 }

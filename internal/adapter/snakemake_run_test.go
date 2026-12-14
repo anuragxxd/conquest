@@ -151,7 +151,7 @@ func TestSnakemakeRunAdapter_PrepareRun_UsesVersionSpecificImage(t *testing.T) {
 }
 
 func TestSnakemakeRunAdapter_PrepareRun_RejectsMissingConfiguredImage(t *testing.T) {
-	// Only the default SM9 image is configured; requesting SM7 should fail.
+	// Use an advertised workflow type version so we reach the runner image check.
 	adapter := NewSnakemakeRunAdapter(SnakemakeRunAdapterConfig{
 		DefaultRunnerImage: "example.com/runner:sm9",
 		DefaultJobs:        8,
@@ -160,16 +160,13 @@ func TestSnakemakeRunAdapter_PrepareRun_RejectsMissingConfiguredImage(t *testing
 
 	_, err := adapter.PrepareRun("run-v7", SubmissionRequest{
 		WorkflowType:             "SMK",
-		WorkflowTypeVersion:      "7.32.4",
+		WorkflowTypeVersion:      "9.17.3",
 		WorkflowEngineVersion:    "7.32.4",
 		WorkflowURL:              "https://github.com/cbg-ethz/V-pipe",
 		WorkflowEngineParameters: json.RawMessage(`{"revision":"9765aa7880237490c5862853b4040e4c38fdd514"}`),
 	}, storage.Layout{Bucket: "conquest", Version: "v1"})
-	if err == nil {
-		t.Fatal("expected validation error for unconfigured SM7")
-	}
-	if _, ok := err.(*ValidationError); !ok {
-		t.Fatalf("expected *ValidationError, got %T: %v", err, err)
+	if ve, ok := err.(*ValidationError); !ok || ve.Field != "workflow_engine_version" {
+		t.Fatalf("expected workflow_engine_version error for unconfigured SM7, got %v", err)
 	}
 }
 

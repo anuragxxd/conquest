@@ -47,6 +47,18 @@ type EngineInfo struct {
 	DefaultParameters    []DefaultParameter
 }
 
+func (info EngineInfo) validateWorkflowTypeVersion(version string) error {
+	version = strings.TrimSpace(version)
+	if slices.Contains(info.WorkflowTypeVersions, version) {
+		return nil
+	}
+	return &ValidationError{
+		Field: "workflow_type_version",
+		Msg: fmt.Sprintf("unsupported %s version %q; supported versions: %s",
+			info.WorkflowType, version, strings.Join(info.WorkflowTypeVersions, ", ")),
+	}
+}
+
 // DefaultParameter describes a workflow_engine_parameters field with a default.
 type DefaultParameter struct {
 	Name         string `json:"name"`
