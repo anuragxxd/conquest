@@ -289,7 +289,7 @@ func run(log *slog.Logger) error {
 	}
 
 	// HTTP handlers.
-	wesHandler := wes.NewHandler(runCtrl)
+	wesHandler := wes.NewHandler(runCtrl, cfg.WESService)
 	tesHandler := tes.NewHandler(runStore, taskStore, eventStore, tasks)
 	if gatewayID != "" {
 		tesHandler.SetGatewayID(gatewayID)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/anuragxxd/conquest/internal/backend"
@@ -35,6 +36,20 @@ func NewSnakemakeRunAdapter(cfg SnakemakeRunAdapterConfig) *SnakemakeRunAdapter 
 
 func (a *SnakemakeRunAdapter) Name() string {
 	return "snakemake"
+}
+
+// EngineInfo reports the configured Snakemake runtimes and jobs default.
+func (a *SnakemakeRunAdapter) EngineInfo() EngineInfo {
+	versions := configuredVersions(smkengine.SupportedVersions(), a.resolveRunnerImage)
+	return EngineInfo{
+		Name:                 a.Name(),
+		Versions:             versions,
+		WorkflowType:         "SMK",
+		WorkflowTypeVersions: versions,
+		DefaultParameters: []DefaultParameter{
+			{Name: "jobs", Type: "integer", DefaultValue: strconv.Itoa(a.cfg.DefaultJobs)},
+		},
+	}
 }
 
 func (a *SnakemakeRunAdapter) PrepareRun(runID string, req SubmissionRequest, layout storage.Layout) (*PreparedRun, error) {

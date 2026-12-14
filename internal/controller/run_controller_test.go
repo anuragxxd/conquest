@@ -141,7 +141,8 @@ type runAdapterStub struct {
 	err      error
 }
 
-func (s *runAdapterStub) Name() string { return "nextflow" }
+func (s *runAdapterStub) Name() string                   { return "nextflow" }
+func (s *runAdapterStub) EngineInfo() adapter.EngineInfo { return adapter.EngineInfo{Name: s.Name()} }
 
 func (s *runAdapterStub) PrepareRun(string, adapter.SubmissionRequest, storage.Layout) (*adapter.PreparedRun, error) {
 	return s.prepared, s.err

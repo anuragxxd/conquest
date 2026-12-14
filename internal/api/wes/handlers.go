@@ -11,22 +11,23 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/anuragxxd/conquest/internal/adapter"
+	"github.com/anuragxxd/conquest/internal/config"
 	"github.com/anuragxxd/conquest/internal/controller"
 	"github.com/anuragxxd/conquest/internal/domain"
-	nfengine "github.com/anuragxxd/conquest/internal/engine/nextflow"
-	smkengine "github.com/anuragxxd/conquest/internal/engine/snakemake"
-	wdlengine "github.com/anuragxxd/conquest/internal/engine/wdl"
 	"github.com/anuragxxd/conquest/internal/repository/pg"
 )
 
+const wesVersion = "1.1.0"
+
 // Handler holds the WES HTTP handlers.
 type Handler struct {
-	ctrl *controller.RunController
+	ctrl    *controller.RunController
+	service config.WESService
 }
 
 // NewHandler creates WES handlers.
-func NewHandler(ctrl *controller.RunController) *Handler {
-	return &Handler{ctrl: ctrl}
+func NewHandler(ctrl *controller.RunController, service config.WESService) *Handler {
+	return &Handler{ctrl: ctrl, service: service}
 }
 
 // Routes registers WES routes on the given chi router.
@@ -41,6 +42,7 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/ga4gh/wes/v1/runs/{run_id}/tasks/{task_id}", h.GetRunTask)
 }
 
+// GetServiceInfo reports deployment metadata, engine capabilities and run counts.
 func (h *Handler) GetServiceInfo(w http.ResponseWriter, r *http.Request) {
 	counts, err := h.ctrl.ServiceStateCounts(r.Context())
 	if err != nil {
@@ -52,33 +54,26 @@ func (h *Handler) GetServiceInfo(w http.ResponseWriter, r *http.Request) {
 		stateCounts[string(s)] = n
 	}
 
-	workflowTypes := map[string]TypeVersions{}
-	engineVersions := map[string]string{}
-	tags := map[string]string{}
-	for _, engine := range h.ctrl.SupportedEngines() {
-		switch engine {
-		case "nextflow":
-			workflowTypes["NFL"] = TypeVersions{WorkflowTypeVersion: []string{"DSL2"}}
-			engineVersions[engine] = nfengine.DefaultVersion()
-			tags["nextflow_supported_versions"] = strings.Join(nfengine.SupportedVersions(), ",")
-		case "snakemake":
-			workflowTypes["SMK"] = TypeVersions{WorkflowTypeVersion: smkengine.SupportedVersions()}
-			engineVersions[engine] = smkengine.DefaultVersion()
-			tags["snakemake_supported_versions"] = strings.Join(smkengine.SupportedVersions(), ",")
-		case "wdl":
-			workflowTypes["WDL"] = TypeVersions{WorkflowTypeVersion: wdlengine.SupportedWDLVersions()}
-			engineVersions[engine] = wdlengine.DefaultVersion()
-			tags["wdl_supported_versions"] = strings.Join(wdlengine.SupportedVersions(), ",")
-		}
-	}
-
 	info := ServiceInfo{
-		WorkflowTypeVersions:         workflowTypes,
-		SupportedWESVersions:         []string{"1.1.0"},
-		SupportedFilesystemProtocols: []string{"s3", "https"},
-		WorkflowEngineVersions:       engineVersions,
-		SystemStateCounts:            stateCounts,
-		Tags:                         tags,
+		ID:                              h.service.ID,
+		Name:                            h.service.Name,
+		Type:                            ServiceType{Group: "org.ga4gh", Artifact: "wes", Version: wesVersion},
+		Organization:                    Organization{Name: h.service.OrganizationName, URL: h.service.OrganizationURL},
+		Version:                         h.service.Version,
+		AuthInstructionsURL:             h.service.AuthInstructionsURL,
+		WorkflowTypeVersions:            map[string]TypeVersions{},
+		SupportedWESVersions:            []string{wesVersion},
+		SupportedFilesystemProtocols:    []string{"s3", "https"},
+		WorkflowEngineVersions:          map[string]EngineVersions{},
+		DefaultWorkflowEngineParameters: []adapter.DefaultParameter{},
+		SystemStateCounts:               stateCounts,
+		Tags:                            map[string]string{},
+	}
+	for _, engine := range h.ctrl.SupportedEngines() {
+		info.WorkflowTypeVersions[engine.WorkflowType] = TypeVersions{WorkflowTypeVersion: engine.WorkflowTypeVersions}
+		info.WorkflowEngineVersions[engine.Name] = EngineVersions{WorkflowEngineVersion: engine.Versions}
+		info.DefaultWorkflowEngineParameters = append(info.DefaultWorkflowEngineParameters, engine.DefaultParameters...)
+		info.Tags[engine.Name+"_supported_versions"] = strings.Join(engine.Versions, ",")
 	}
 	writeJSON(w, http.StatusOK, info)
 }

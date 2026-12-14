@@ -11,7 +11,18 @@ import (
 	"github.com/anuragxxd/conquest/internal/storage"
 )
 
+// WESService holds the public deployment metadata for WES service discovery.
+type WESService struct {
+	ID                  string
+	Name                string
+	Version             string
+	OrganizationName    string
+	OrganizationURL     string
+	AuthInstructionsURL string
+}
+
 type Config struct {
+	WESService                    WESService
 	HTTPAddr                      string
 	PostgresDSN                   string
 	S3Bucket                      string
@@ -132,6 +143,14 @@ func Load() (*Config, error) {
 	}
 
 	c := &Config{
+		WESService: WESService{
+			ID:                  envOr("CONQUEST_WES_SERVICE_ID", "com.github.anuragxxd.conquest"),
+			Name:                envOr("CONQUEST_WES_SERVICE_NAME", "Conquest"),
+			Version:             envOr("CONQUEST_WES_SERVICE_VERSION", "dev"),
+			OrganizationName:    envOr("CONQUEST_WES_ORGANIZATION_NAME", "Conquest"),
+			OrganizationURL:     envOr("CONQUEST_WES_ORGANIZATION_URL", "https://github.com/anuragxxd/conquest"),
+			AuthInstructionsURL: envOr("CONQUEST_WES_AUTH_INSTRUCTIONS_URL", "https://github.com/anuragxxd/conquest#ga4gh-apis"),
+		},
 		HTTPAddr:                      envOr("CONQUEST_HTTP_ADDR", ":8080"),
 		PostgresDSN:                   envOr("CONQUEST_POSTGRES_DSN", "postgres://conquest:conquest@localhost:5432/conquest?sslmode=disable"),
 		S3Bucket:                      envOr("CONQUEST_S3_BUCKET", "conquest-workflows"),

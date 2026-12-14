@@ -228,7 +228,8 @@ the upstream Pod Security Admission checks.
 
 ## GA4GH APIs
 
-Conquest implements both GA4GH v1.1 specifications.
+Conquest implements both GA4GH v1.1 specifications. No token is required
+unless your deployment's proxy requires one.
 
 **WES** is the external-facing API for submitting and managing workflow runs:
 
@@ -370,6 +371,7 @@ and registers itself in a `Registry` at startup.
 ```go
 type RunAdapter interface {
     Name() string
+    EngineInfo() EngineInfo
     PrepareRun(runID string, req SubmissionRequest, layout storage.Layout) (*PreparedRun, error)
 }
 ```
