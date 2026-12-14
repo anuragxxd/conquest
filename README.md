@@ -228,7 +228,8 @@ the upstream Pod Security Admission checks.
 
 ## GA4GH APIs
 
-Conquest implements both GA4GH v1.1 specifications.
+Conquest implements both GA4GH v1.1 specifications. No token is required
+unless your deployment's proxy requires one.
 
 **WES** is the external-facing API for submitting and managing workflow runs:
 
@@ -255,36 +256,6 @@ Conquest implements both GA4GH v1.1 specifications.
 Conquest manages the full task lifecycle — data staging, resource allocation,
 state tracking, and log capture. The workflow engine submits tasks; Conquest
 handles the rest.
-
-### WES service discovery
-
-`GET /ga4gh/wes/v1/service-info` reports the WES API version in `type.version`
-and the deployed Conquest version in `version`. Set public metadata under
-`conquest.env` in Helm or use the same environment variables directly.
-
-| Variable | Default |
-| --- | --- |
-| `CONQUEST_WES_SERVICE_ID` | `com.github.anuragxxd.conquest` (Helm appends `.<namespace>.<release>`) |
-| `CONQUEST_WES_SERVICE_NAME` | `Conquest` |
-| `CONQUEST_WES_SERVICE_VERSION` | Server image tag in Helm, otherwise `dev` |
-| `CONQUEST_WES_ORGANIZATION_NAME` | `Conquest` |
-| `CONQUEST_WES_ORGANIZATION_URL` | `https://github.com/anuragxxd/conquest` |
-| `CONQUEST_WES_AUTH_INSTRUCTIONS_URL` | [Authentication](#authentication) |
-
-Use a globally unique service ID when registering multiple deployments.
-Clients that previously read a single string from `workflow_engine_versions.nextflow`
-should now read the `workflow_engine_version` array inside that object.
-Each engine lists versions with a configured runner image. The existing
-`tags.<engine>_supported_versions` entries remain available.
-`default_workflow_engine_parameters` lists the configured Snakemake `jobs`
-default when Snakemake is available and is otherwise an empty array.
-
-### Authentication
-
-Conquest itself requires no token. If your deployment uses an authenticating
-proxy, follow the operator's instructions for obtaining credentials. Operators
-can point `CONQUEST_WES_AUTH_INSTRUCTIONS_URL` at those instructions. This
-setting only advertises a URL and does not enable authentication.
 
 ## Federation: Remote TES Endpoints
 
@@ -405,12 +376,11 @@ type RunAdapter interface {
 }
 ```
 
-For service discovery, `EngineInfo` reports the workflow type, available
-versions, and parameter defaults. When a workflow is submitted, the controller
-looks up the adapter by engine name. The adapter resolves the workflow source,
-selects the runner image, builds CLI arguments, and generates config files.
-The controller, Kubernetes backends, reconcilers, and storage layout work the
-same way for every engine.
+When a workflow is submitted, the controller looks up the adapter by engine
+name. The adapter handles everything engine-specific: resolving the workflow
+source, selecting the right runner image, building CLI arguments, and
+generating config files. The rest of the system — controller, K8s backends,
+reconcilers, storage layout — works the same regardless of engine.
 
 Adding a new engine means implementing this interface and registering it.
 

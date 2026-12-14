@@ -149,7 +149,7 @@ func Load() (*Config, error) {
 			Version:             envOr("CONQUEST_WES_SERVICE_VERSION", "dev"),
 			OrganizationName:    envOr("CONQUEST_WES_ORGANIZATION_NAME", "Conquest"),
 			OrganizationURL:     envOr("CONQUEST_WES_ORGANIZATION_URL", "https://github.com/anuragxxd/conquest"),
-			AuthInstructionsURL: envOr("CONQUEST_WES_AUTH_INSTRUCTIONS_URL", "https://github.com/anuragxxd/conquest#authentication"),
+			AuthInstructionsURL: envOr("CONQUEST_WES_AUTH_INSTRUCTIONS_URL", "https://github.com/anuragxxd/conquest#ga4gh-apis"),
 		},
 		HTTPAddr:                      envOr("CONQUEST_HTTP_ADDR", ":8080"),
 		PostgresDSN:                   envOr("CONQUEST_POSTGRES_DSN", "postgres://conquest:conquest@localhost:5432/conquest?sslmode=disable"),

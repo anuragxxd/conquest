@@ -111,14 +111,6 @@ conquest:
 
   env:
     CONQUEST_HTTP_ADDR: ":8080"
-    # Public WES service-info metadata. The service ID defaults to a value
-    # based on namespace and release, and the version to the server image tag.
-    # CONQUEST_WES_SERVICE_ID: "org.example.conquest"
-    # CONQUEST_WES_SERVICE_NAME: "Conquest"
-    # CONQUEST_WES_SERVICE_VERSION: "1.0.0"
-    # CONQUEST_WES_ORGANIZATION_NAME: "Example"
-    # CONQUEST_WES_ORGANIZATION_URL: "https://example.org"
-    # CONQUEST_WES_AUTH_INSTRUCTIONS_URL: "https://example.org/access"
     CONQUEST_S3_BUCKET: "conquest"
     CONQUEST_S3_ENDPOINT: "http://minio.platform.svc.cluster.local:9000"
     CONQUEST_S3_REGION: "us-east-1"
