@@ -53,6 +53,10 @@ func (a *SnakemakeRunAdapter) EngineInfo() EngineInfo {
 }
 
 func (a *SnakemakeRunAdapter) PrepareRun(runID string, req SubmissionRequest, layout storage.Layout) (*PreparedRun, error) {
+	if err := a.EngineInfo().validateWorkflowTypeVersion(req.WorkflowTypeVersion); err != nil {
+		return nil, err
+	}
+
 	var smkParams source.SnakemakeEngineParams
 	if len(req.WorkflowEngineParameters) > 0 {
 		if err := json.Unmarshal(req.WorkflowEngineParameters, &smkParams); err != nil {
