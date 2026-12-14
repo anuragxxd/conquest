@@ -112,11 +112,9 @@ func (c *RunController) Layout() storage.Layout {
 	return c.layout
 }
 
-func (c *RunController) SupportedEngines() []string {
-	if c.adapters == nil {
-		return nil
-	}
-	return c.adapters.Names()
+// SupportedEngines returns the capabilities of the configured run adapters.
+func (c *RunController) SupportedEngines() []adapter.EngineInfo {
+	return c.adapters.Engines()
 }
 
 // SubmitRun validates and persists a new workflow run.

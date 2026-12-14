@@ -7,57 +7,130 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/anuragxxd/conquest/internal/adapter"
+	"github.com/anuragxxd/conquest/internal/config"
 	"github.com/anuragxxd/conquest/internal/controller"
 	"github.com/anuragxxd/conquest/internal/domain"
 	"github.com/anuragxxd/conquest/internal/repository"
 	"github.com/anuragxxd/conquest/internal/storage"
 )
 
-func TestGetServiceInfo_IncludesWDLWhenWDLEngineIsConfigured(t *testing.T) {
+func getServiceInfo(t *testing.T, registry *adapter.Registry) []byte {
+	t.Helper()
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctrl := controller.NewRunController(
 		&wesRunStoreStub{},
 		&wesTaskStoreStub{},
 		&wesEventStoreStub{},
 		storage.Layout{Bucket: "conquest", Version: "v1"},
-		adapter.NewRegistry(&wesAdapterStub{name: "wdl"}),
+		registry,
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
-	handler := NewHandler(ctrl)
-
 	req := httptest.NewRequest(http.MethodGet, "/ga4gh/wes/v1/service-info", nil)
 	resp := httptest.NewRecorder()
-	handler.GetServiceInfo(resp, req)
-
+	NewHandler(ctrl, cfg.WESService).GetServiceInfo(resp, req)
 	if resp.Code != http.StatusOK {
 		t.Fatalf("status = %d", resp.Code)
 	}
+	return resp.Body.Bytes()
+}
 
-	var info ServiceInfo
-	if err := json.Unmarshal(resp.Body.Bytes(), &info); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
+func TestGetServiceInfo(t *testing.T) {
+	t.Setenv("CONQUEST_WES_SERVICE_ID", "org.example.wes")
+	t.Setenv("CONQUEST_WES_SERVICE_NAME", "Example WES")
+	t.Setenv("CONQUEST_WES_SERVICE_VERSION", "sha-1234567")
+	t.Setenv("CONQUEST_WES_ORGANIZATION_NAME", "Example")
+	t.Setenv("CONQUEST_WES_ORGANIZATION_URL", "https://example.org")
+	t.Setenv("CONQUEST_WES_AUTH_INSTRUCTIONS_URL", "https://example.org/access")
 
-	versions, ok := info.WorkflowTypeVersions["WDL"]
-	if !ok {
-		t.Fatal("expected WDL workflow type in service-info")
+	body := getServiceInfo(t, adapter.NewRegistry(
+		adapter.NewNextflowRunAdapter(adapter.NextflowRunAdapterConfig{
+			DefaultRunnerImage:    "nf:default",
+			RunnerImagesByVersion: map[string]string{"25.10.2": "nf:new", "25.04.3": " "},
+		}),
+		adapter.NewSnakemakeRunAdapter(adapter.SnakemakeRunAdapterConfig{
+			DefaultRunnerImage:    "smk:default",
+			RunnerImagesByVersion: map[string]string{"7.32.4": "smk:legacy"},
+			DefaultJobs:           17,
+		}),
+		adapter.NewWDLRunAdapter(adapter.WDLRunAdapterConfig{DefaultRunnerImage: "wdl:default"}),
+	))
+
+	// Check the wire format independently of the response struct's JSON tags.
+	const expected = `{
+		"id": "org.example.wes", "name": "Example WES", "version": "sha-1234567",
+		"type": {"group": "org.ga4gh", "artifact": "wes", "version": "1.1.0"},
+		"organization": {"name": "Example", "url": "https://example.org"},
+		"auth_instructions_url": "https://example.org/access",
+		"supported_wes_versions": ["1.1.0"],
+		"supported_filesystem_protocols": ["s3", "https"],
+		"workflow_type_versions": {
+			"NFL": {"workflow_type_version": ["DSL2"]},
+			"SMK": {"workflow_type_version": ["7.32.4", "9.17.3"]},
+			"WDL": {"workflow_type_version": ["1.0", "1.1"]}
+		},
+		"workflow_engine_versions": {
+			"nextflow": {"workflow_engine_version": ["24.10.4", "25.10.2"]},
+			"snakemake": {"workflow_engine_version": ["7.32.4", "9.17.3"]},
+			"wdl": {"workflow_engine_version": ["1.12.1"]}
+		},
+		"default_workflow_engine_parameters": [{"name": "jobs", "type": "integer", "default_value": "17"}],
+		"system_state_counts": {},
+		"tags": {
+			"nextflow_supported_versions": "24.10.4,25.10.2",
+			"snakemake_supported_versions": "7.32.4,9.17.3",
+			"wdl_supported_versions": "1.12.1"
+		}
+	}`
+	var got, want map[string]any
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
 	}
-	if len(versions.WorkflowTypeVersion) != 2 || versions.WorkflowTypeVersion[0] != "1.0" || versions.WorkflowTypeVersion[1] != "1.1" {
-		t.Fatalf("WDL versions = %v", versions.WorkflowTypeVersion)
+	if err := json.Unmarshal([]byte(expected), &want); err != nil {
+		t.Fatal(err)
 	}
-	if info.WorkflowEngineVersions["wdl"] != "1.12.1" {
-		t.Fatalf("wdl engine version = %q", info.WorkflowEngineVersions["wdl"])
+	for key, value := range want {
+		if !reflect.DeepEqual(got[key], value) {
+			t.Errorf("%s = %v, want %v", key, got[key], value)
+		}
 	}
 }
 
-type wesAdapterStub struct{ name string }
-
-func (s *wesAdapterStub) Name() string { return s.name }
-
-func (s *wesAdapterStub) PrepareRun(string, adapter.SubmissionRequest, storage.Layout) (*adapter.PreparedRun, error) {
-	return nil, nil
+func TestGetServiceInfoDefaults(t *testing.T) {
+	for _, key := range []string{"SERVICE_ID", "SERVICE_NAME", "SERVICE_VERSION", "ORGANIZATION_NAME", "ORGANIZATION_URL", "AUTH_INSTRUCTIONS_URL"} {
+		t.Setenv("CONQUEST_WES_"+key, "")
+	}
+	for _, tc := range []struct {
+		name     string
+		registry *adapter.Registry
+		engines  int
+	}{
+		{"no engines", adapter.NewRegistry(), 0},
+		{"no usable runner", adapter.NewRegistry(adapter.NewSnakemakeRunAdapter(adapter.SnakemakeRunAdapterConfig{})), 0},
+		{"WDL only", adapter.NewRegistry(adapter.NewWDLRunAdapter(adapter.WDLRunAdapterConfig{DefaultRunnerImage: "wdl:default"})), 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var info ServiceInfo
+			if err := json.Unmarshal(getServiceInfo(t, tc.registry), &info); err != nil {
+				t.Fatal(err)
+			}
+			if info.ID == "" || info.Name == "" || info.Version == "" || info.Organization.Name == "" || info.Organization.URL == "" || info.AuthInstructionsURL == "" {
+				t.Errorf("incomplete service metadata: %+v", info)
+			}
+			if info.DefaultWorkflowEngineParameters == nil || len(info.DefaultWorkflowEngineParameters) != 0 {
+				t.Errorf("expected empty parameter array, got %#v", info.DefaultWorkflowEngineParameters)
+			}
+			if info.Tags == nil || len(info.Tags) != tc.engines || len(info.WorkflowEngineVersions) != tc.engines {
+				t.Errorf("unexpected engines or tags: %+v", info)
+			}
+		})
+	}
 }
 
 type wesRunStoreStub struct{}

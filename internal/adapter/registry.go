@@ -38,8 +38,33 @@ type PreparedRun struct {
 	RunnerSpec            backend.RunnerSpec
 }
 
+// EngineInfo describes the runtimes and submission defaults available here.
+type EngineInfo struct {
+	Name                 string
+	Versions             []string
+	WorkflowType         string
+	WorkflowTypeVersions []string
+	DefaultParameters    []DefaultParameter
+}
+
+// DefaultParameter describes a workflow_engine_parameters field with a default.
+type DefaultParameter struct {
+	Name         string `json:"name"`
+	Type         string `json:"type"`
+	DefaultValue string `json:"default_value"`
+}
+
+// Use the same image resolution as PrepareRun. An engine may support more
+// versions than the operator has installed.
+func configuredVersions(versions []string, resolveImage func(string) string) []string {
+	return slices.DeleteFunc(versions, func(version string) bool {
+		return resolveImage(version) == ""
+	})
+}
+
 type RunAdapter interface {
 	Name() string
+	EngineInfo() EngineInfo
 	PrepareRun(runID string, req SubmissionRequest, layout storage.Layout) (*PreparedRun, error)
 }
 
@@ -66,16 +91,20 @@ func (r *Registry) Get(name string) (RunAdapter, bool) {
 	return adapter, ok
 }
 
-func (r *Registry) Names() []string {
+// Engines lists the configured engines in name order.
+func (r *Registry) Engines() []EngineInfo {
 	if r == nil {
 		return nil
 	}
-	names := make([]string, 0, len(r.adapters))
-	for name := range r.adapters {
-		names = append(names, name)
+	engines := make([]EngineInfo, 0, len(r.adapters))
+	for _, a := range r.adapters {
+		info := a.EngineInfo()
+		if len(info.Versions) > 0 {
+			engines = append(engines, info)
+		}
 	}
-	slices.Sort(names)
-	return names
+	slices.SortFunc(engines, func(a, b EngineInfo) int { return strings.Compare(a.Name, b.Name) })
+	return engines
 }
 
 func InferEngine(workflowType, workflowEngine string) string {

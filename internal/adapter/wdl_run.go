@@ -35,6 +35,16 @@ func (a *WDLRunAdapter) Name() string {
 	return "wdl"
 }
 
+// EngineInfo reports miniwdl runtimes separately from WDL language versions.
+func (a *WDLRunAdapter) EngineInfo() EngineInfo {
+	return EngineInfo{
+		Name:                 a.Name(),
+		Versions:             configuredVersions(wdlengine.SupportedVersions(), a.resolveRunnerImage),
+		WorkflowType:         "WDL",
+		WorkflowTypeVersions: wdlengine.SupportedWDLVersions(),
+	}
+}
+
 func (a *WDLRunAdapter) PrepareRun(runID string, req SubmissionRequest, layout storage.Layout) (*PreparedRun, error) {
 	if err := wdlengine.ValidateWorkflowVersion(req.WorkflowTypeVersion); err != nil {
 		return nil, &ValidationError{Field: "workflow_type_version", Msg: err.Error()}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/anuragxxd/conquest/internal/adapter"
 	"github.com/anuragxxd/conquest/internal/domain"
 )
 
@@ -14,13 +15,37 @@ import (
 
 // ServiceInfo is the response for GET /service-info.
 type ServiceInfo struct {
-	WorkflowTypeVersions         map[string]TypeVersions `json:"workflow_type_versions"`
-	SupportedWESVersions         []string                `json:"supported_wes_versions"`
-	SupportedFilesystemProtocols []string                `json:"supported_filesystem_protocols"`
-	WorkflowEngineVersions       map[string]string       `json:"workflow_engine_versions"`
-	SystemStateCounts            map[string]int          `json:"system_state_counts"`
-	AuthInstructionsURL          string                  `json:"auth_instructions_url"`
-	Tags                         map[string]string       `json:"tags,omitempty"`
+	ID                              string                     `json:"id"`
+	Name                            string                     `json:"name"`
+	Type                            ServiceType                `json:"type"`
+	Organization                    Organization               `json:"organization"`
+	Version                         string                     `json:"version"`
+	WorkflowTypeVersions            map[string]TypeVersions    `json:"workflow_type_versions"`
+	SupportedWESVersions            []string                   `json:"supported_wes_versions"`
+	SupportedFilesystemProtocols    []string                   `json:"supported_filesystem_protocols"`
+	WorkflowEngineVersions          map[string]EngineVersions  `json:"workflow_engine_versions"`
+	DefaultWorkflowEngineParameters []adapter.DefaultParameter `json:"default_workflow_engine_parameters"`
+	SystemStateCounts               map[string]int             `json:"system_state_counts"`
+	AuthInstructionsURL             string                     `json:"auth_instructions_url"`
+	Tags                            map[string]string          `json:"tags"`
+}
+
+// ServiceType identifies the GA4GH API implemented by this service.
+type ServiceType struct {
+	Group    string `json:"group"`
+	Artifact string `json:"artifact"`
+	Version  string `json:"version"`
+}
+
+// Organization identifies the provider of this deployment.
+type Organization struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+// EngineVersions lists the available versions of one workflow engine.
+type EngineVersions struct {
+	WorkflowEngineVersion []string `json:"workflow_engine_version"`
 }
 
 // TypeVersions holds the supported versions for a workflow type.

@@ -32,6 +32,16 @@ func (a *NextflowRunAdapter) Name() string {
 	return "nextflow"
 }
 
+// EngineInfo reports the Nextflow runtimes configured for DSL2.
+func (a *NextflowRunAdapter) EngineInfo() EngineInfo {
+	return EngineInfo{
+		Name:                 a.Name(),
+		Versions:             configuredVersions(nfengine.SupportedVersions(), a.resolveRunnerImage),
+		WorkflowType:         "NFL",
+		WorkflowTypeVersions: []string{"DSL2"},
+	}
+}
+
 func (a *NextflowRunAdapter) PrepareRun(runID string, req SubmissionRequest, layout storage.Layout) (*PreparedRun, error) {
 	var nfParams source.NextflowEngineParams
 	if len(req.WorkflowEngineParameters) > 0 {
