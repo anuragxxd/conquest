@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestLoad_ParsesRunnerImageMapAndPullSecrets(t *testing.T) {
 	t.Setenv("CONQUEST_POSTGRES_DSN", "postgres://example")
@@ -231,5 +234,30 @@ func TestLoad_RejectsNegativeRunOutputsMaxFiles(t *testing.T) {
 
 	if _, err := Load(); err == nil {
 		t.Fatal("expected negative CONQUEST_RUN_OUTPUTS_MAX_FILES to be rejected")
+	}
+}
+
+func TestOutputPresignConfig(t *testing.T) {
+	t.Setenv("CONQUEST_POSTGRES_DSN", "postgres://example")
+	t.Setenv("CONQUEST_S3_BUCKET", "conquest")
+	t.Setenv("CONQUEST_OUTPUT_PRESIGN_ENABLED", "")
+	t.Setenv("CONQUEST_OUTPUT_PRESIGN_EXPIRY", "")
+	cfg, err := Load()
+	if err != nil || cfg.OutputPresignEnabled || cfg.OutputPresignExpiry != 15*time.Minute {
+		t.Fatalf("expected presigning off with 15m expiry, err=%v", err)
+	}
+	t.Setenv("CONQUEST_OUTPUT_PRESIGN_ENABLED", "true")
+	for raw, want := range map[string]time.Duration{"1s": time.Second, "3m": 3 * time.Minute, "168h": 168 * time.Hour} {
+		t.Setenv("CONQUEST_OUTPUT_PRESIGN_EXPIRY", raw)
+		cfg, err := Load()
+		if err != nil || !cfg.OutputPresignEnabled || cfg.OutputPresignExpiry != want {
+			t.Fatalf("expected presigning enabled with %s expiry, err=%v", raw, err)
+		}
+	}
+	for _, raw := range []string{"invalid", "0", "-1s", "1.5s", "169h"} {
+		t.Setenv("CONQUEST_OUTPUT_PRESIGN_EXPIRY", raw)
+		if _, err := Load(); err == nil {
+			t.Errorf("accepted invalid expiry %q", raw)
+		}
 	}
 }

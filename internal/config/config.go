@@ -60,7 +60,9 @@ type Config struct {
 	// RunOutputsMaxFiles caps the files that GET /runs/{id} lists as
 	// outputs of Nextflow and Snakemake runs (default 1000); 0 disables
 	// the listing.
-	RunOutputsMaxFiles int
+	RunOutputsMaxFiles   int
+	OutputPresignEnabled bool
+	OutputPresignExpiry  time.Duration
 
 	// Task-level resource policy (applies to both Nextflow and Snakemake).
 	TaskDefaultCPUCores      int
@@ -107,8 +109,8 @@ type Config struct {
 	StorageGatewayURL string
 	// StorageGatewaySecret signs gateway URLs (at least 32 bytes).
 	StorageGatewaySecret string
-	// S3PublicEndpoint is the S3 endpoint as remote endpoints reach it, used
-	// in the gateway's presigned URLs. Default: S3Endpoint.
+	// S3PublicEndpoint is the endpoint clients reach for presigned URLs.
+	// Defaults to S3Endpoint.
 	S3PublicEndpoint string
 }
 
@@ -190,6 +192,8 @@ func Load() (*Config, error) {
 		AsyncDispatch:                 envBoolOr("CONQUEST_ASYNC_DISPATCH", true),
 		DispatchWorkers:               envIntOr("CONQUEST_DISPATCH_WORKERS", 8),
 		DispatchMaxAttempts:           envIntOr("CONQUEST_DISPATCH_MAX_ATTEMPTS", 20),
+		OutputPresignEnabled:          envBoolOr("CONQUEST_OUTPUT_PRESIGN_ENABLED", false),
+		OutputPresignExpiry:           15 * time.Minute,
 		RunOutputsMaxFiles:            envIntOr("CONQUEST_RUN_OUTPUTS_MAX_FILES", controller.DefaultRunOutputsMaxFiles),
 
 		TaskDefaultCPUCores:      envIntOr("CONQUEST_TASK_DEFAULT_CPU_CORES", 1),
@@ -244,6 +248,13 @@ func Load() (*Config, error) {
 	}
 	if c.RunOutputsMaxFiles < 0 {
 		return nil, fmt.Errorf("CONQUEST_RUN_OUTPUTS_MAX_FILES must not be negative")
+	}
+	if raw := strings.TrimSpace(os.Getenv("CONQUEST_OUTPUT_PRESIGN_EXPIRY")); raw != "" {
+		expiry, err := time.ParseDuration(raw)
+		if err != nil || expiry < time.Second || expiry > 7*24*time.Hour || expiry%time.Second != 0 {
+			return nil, fmt.Errorf("CONQUEST_OUTPUT_PRESIGN_EXPIRY must be a whole number of seconds from 1s to 168h")
+		}
+		c.OutputPresignExpiry = expiry
 	}
 	if c.RunnerEphemeralStorageRequest == "" {
 		return nil, fmt.Errorf("CONQUEST_RUNNER_EPHEMERAL_STORAGE_REQUEST is required")

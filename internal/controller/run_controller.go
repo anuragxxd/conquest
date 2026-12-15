@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -74,6 +76,8 @@ type RunController struct {
 	// maxOutputFiles caps the files listed as outputs of Nextflow and
 	// Snakemake runs; 0 disables the listing.
 	maxOutputFiles int
+	outputSigner   objstore.Presigner
+	outputExpiry   time.Duration
 	log            *slog.Logger
 }
 
@@ -97,6 +101,8 @@ type OutputFile struct {
 	Path string `json:"path"`
 	// URL is the S3 URI with the object key percent-encoded.
 	URL string `json:"url"`
+	// DownloadURL is a temporary GET URL, when enabled and available.
+	DownloadURL string `json:"download_url,omitempty"`
 	// Size is in bytes.
 	Size int64 `json:"size"`
 }
@@ -125,6 +131,12 @@ func NewRunController(
 // Nextflow and Snakemake runs; 0 disables the listing.
 func (c *RunController) SetRunOutputsMaxFiles(n int) {
 	c.maxOutputFiles = n
+}
+
+// SetOutputPresigner enables temporary downloads of managed workflow outputs.
+func (c *RunController) SetOutputPresigner(signer objstore.Presigner, expiry time.Duration) {
+	c.outputSigner = signer
+	c.outputExpiry = expiry
 }
 
 // SetRunBackend configures the run-level execution backend.
@@ -464,6 +476,9 @@ func (c *RunController) listOutputFiles(ctx context.Context, run *domain.Run) (j
 	if err != nil {
 		return nil, err
 	}
+	if c.outputSigner != nil && len(listing.Files) > 0 {
+		c.signOutputFiles(ctx, run, bucket, prefix, listing.Files)
+	}
 	// ListObjects yields keys in byte order, so the files are sorted by
 	// path and a truncated listing holds the first ones.
 	data, err := json.Marshal(listing)
@@ -471,6 +486,39 @@ func (c *RunController) listOutputFiles(ctx context.Context, run *domain.Run) (j
 		return nil, fmt.Errorf("marshal output listing: %w", err)
 	}
 	return data, nil
+}
+
+// signOutputFiles only signs keys from a completed listing in this run's
+// managed directory. A stored prefix may still be readable after a migration.
+func (c *RunController) signOutputFiles(ctx context.Context, run *domain.Run, bucket, prefix string, files []OutputFile) {
+	layout := c.layout
+	if run.LayoutVersion != "" {
+		layout.Version = run.LayoutVersion
+	}
+	if bucket != layout.Bucket || prefix != layout.OutputsDir(run.RunID) ||
+		!fs.ValidPath(layout.CurrentVersion()) || strings.ContainsAny(run.RunID, `/\`) || strings.Contains(run.RunID, "..") {
+		return
+	}
+	failed := 0
+	for i := range files {
+		if ctx.Err() != nil {
+			break
+		}
+		key := prefix + files[i].Path
+		if !fs.ValidPath(key) || strings.Contains(key, `\`) {
+			continue
+		}
+		target, err := c.outputSigner.Presign(ctx, http.MethodGet, bucket, key, c.outputExpiry)
+		if err != nil {
+			// Keep the file metadata. SDK errors may contain signed URLs.
+			failed++
+			continue
+		}
+		files[i].DownloadURL = target.String()
+	}
+	if failed > 0 {
+		c.log.Warn("could not sign output downloads", "run_id", run.RunID, "count", failed)
+	}
 }
 
 // splitS3Prefix splits s3://bucket/key/prefix/ into bucket and key prefix.

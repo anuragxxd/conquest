@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -164,12 +165,7 @@ func run(log *slog.Logger) error {
 
 	// Controller.
 	runCtrl := controller.NewRunController(runStore, taskStore, eventStore, layout, adapterRegistry, log)
-	runCtrl.SetRunOutputsMaxFiles(cfg.RunOutputsMaxFiles)
-	if artifactStore, err := newServerArtifactStore(cfg); err != nil {
-		log.Warn("workflow outputs artifact loading disabled", "err", err)
-	} else if artifactStore != nil {
-		runCtrl.SetArtifactStore(artifactStore)
-	}
+	configureRunOutputs(runCtrl, cfg, log)
 
 	// Workspace config is shared between task and run backends.
 	wsCfg := k8sbackend.WorkspaceConfig{
@@ -388,23 +384,45 @@ func run(log *slog.Logger) error {
 	return nil
 }
 
-func newServerArtifactStore(cfg *config.Config) (objstore.Client, error) {
-	if cfg == nil || strings.TrimSpace(cfg.S3Endpoint) == "" {
-		return nil, nil
+func configureRunOutputs(ctrl *controller.RunController, cfg *config.Config, log *slog.Logger) {
+	ctrl.SetRunOutputsMaxFiles(cfg.RunOutputsMaxFiles)
+	if strings.TrimSpace(cfg.S3Endpoint) == "" {
+		return
 	}
+	store, err := newServerS3Client(cfg.S3Endpoint, cfg.S3Region)
+	if err != nil {
+		log.Warn("workflow outputs artifact loading disabled", "err", err)
+		return
+	}
+	ctrl.SetArtifactStore(store)
+	if !cfg.OutputPresignEnabled || cfg.RunOutputsMaxFiles == 0 {
+		return
+	}
+	signer := store
+	if cfg.S3PublicEndpoint != "" && cfg.S3PublicEndpoint != cfg.S3Endpoint {
+		signer, err = newServerS3Client(cfg.S3PublicEndpoint, cfg.S3Region)
+		if err != nil {
+			log.Warn("output downloads disabled: invalid CONQUEST_S3_PUBLIC_ENDPOINT")
+			return
+		}
+	}
+	ctrl.SetOutputPresigner(signer, cfg.OutputPresignExpiry)
+}
+
+func newServerS3Client(endpoint, region string) (*objstore.S3Client, error) {
 	accessKey := strings.TrimSpace(os.Getenv("AWS_ACCESS_KEY_ID"))
 	secretKey := strings.TrimSpace(os.Getenv("AWS_SECRET_ACCESS_KEY"))
 	if accessKey == "" || secretKey == "" {
 		return nil, fmt.Errorf("AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are required")
 	}
 
-	useSSL := strings.HasPrefix(cfg.S3Endpoint, "https://")
-	cleanEndpoint := strings.TrimPrefix(strings.TrimPrefix(cfg.S3Endpoint, "https://"), "http://")
+	useSSL := strings.HasPrefix(endpoint, "https://")
+	cleanEndpoint := strings.TrimPrefix(strings.TrimPrefix(endpoint, "https://"), "http://")
 	return objstore.NewS3Client(objstore.S3Config{
 		Endpoint:  cleanEndpoint,
 		AccessKey: accessKey,
 		SecretKey: secretKey,
-		Region:    cfg.S3Region,
+		Region:    region,
 		UseSSL:    useSSL,
 	})
 }
@@ -425,29 +443,15 @@ func newStorageGateway(cfg *config.Config, tasks storagegw.TaskLookup, log *slog
 	if cfg.StorageGatewayURL == "" {
 		return nil, nil, nil
 	}
-	accessKey := strings.TrimSpace(os.Getenv("AWS_ACCESS_KEY_ID"))
-	secretKey := strings.TrimSpace(os.Getenv("AWS_SECRET_ACCESS_KEY"))
-	if accessKey == "" || secretKey == "" || cfg.S3Endpoint == "" {
-		return nil, nil, fmt.Errorf("storage gateway needs CONQUEST_S3_ENDPOINT, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY")
+	if cfg.S3Endpoint == "" {
+		return nil, nil, fmt.Errorf("storage gateway needs CONQUEST_S3_ENDPOINT")
 	}
-	s3Client := func(endpoint string) (*objstore.S3Client, error) {
-		return objstore.NewS3Client(objstore.S3Config{
-			Endpoint:  strings.TrimPrefix(strings.TrimPrefix(endpoint, "https://"), "http://"),
-			AccessKey: accessKey,
-			SecretKey: secretKey,
-			Region:    cfg.S3Region,
-			UseSSL:    strings.HasPrefix(endpoint, "https://"),
-		})
-	}
-	public := cfg.S3PublicEndpoint
-	if public == "" {
-		public = cfg.S3Endpoint
-	}
-	presigner, err := s3Client(public)
+	public := cmp.Or(cfg.S3PublicEndpoint, cfg.S3Endpoint)
+	presigner, err := newServerS3Client(public, cfg.S3Region)
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage gateway presign client: %w", err)
 	}
-	lister, err := s3Client(cfg.S3Endpoint)
+	lister, err := newServerS3Client(cfg.S3Endpoint, cfg.S3Region)
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage gateway S3 client: %w", err)
 	}

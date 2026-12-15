@@ -137,6 +137,10 @@ func (h *Handler) GetRun(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
+	// Output listings can contain temporary bearer URLs.
+	if len(result.Outputs) > 0 {
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
