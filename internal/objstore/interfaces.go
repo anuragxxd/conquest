@@ -8,7 +8,14 @@ package objstore
 import (
 	"context"
 	"io"
+	"net/url"
+	"time"
 )
+
+// Presigner creates temporary URLs for individual object requests.
+type Presigner interface {
+	Presign(ctx context.Context, method, bucket, key string, expires time.Duration) (*url.URL, error)
+}
 
 // Client is a minimal object storage interface.
 type Client interface {

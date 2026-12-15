@@ -275,6 +275,13 @@ unless your deployment's proxy requires one.
   haven't ended have no `outputs`, nor do runs whose files can't be listed
   (the error is logged).
 
+  Set `CONQUEST_OUTPUT_PRESIGN_ENABLED=true` to include a temporary GET
+  `download_url` alongside each managed file's S3 URI. Anyone who can read
+  the run log can share these links until they expire. Restrict run access
+  at the proxy. Links use `CONQUEST_S3_PUBLIC_ENDPOINT` (default
+  `CONQUEST_S3_ENDPOINT`) and expire after `CONQUEST_OUTPUT_PRESIGN_EXPIRY`
+  (default `15m`). Fetch the run again for fresh links.
+
   What lands under the output prefix: for Nextflow, what the workflow
   publishes to `params.outdir`, which Conquest sets to the output prefix
   unless the request sets `outdir` itself; for Snakemake 8 and later, the

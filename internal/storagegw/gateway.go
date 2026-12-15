@@ -38,6 +38,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/anuragxxd/conquest/internal/domain"
+	"github.com/anuragxxd/conquest/internal/objstore"
 )
 
 // RoutePrefix is the path below which the gateway serves.
@@ -46,11 +47,6 @@ const RoutePrefix = "/storage/v1/t"
 // TaskLookup reads tasks; repository.TaskStore satisfies it.
 type TaskLookup interface {
 	Get(ctx context.Context, taskID string) (*domain.Task, error)
-}
-
-// Presigner presigns object requests; objstore.S3Client satisfies it.
-type Presigner interface {
-	Presign(ctx context.Context, method, bucket, key string, expires time.Duration) (*url.URL, error)
 }
 
 // Config configures the gateway.
@@ -73,13 +69,13 @@ type Config struct {
 type Gateway struct {
 	cfg     Config
 	tasks   TaskLookup
-	presign Presigner
+	presign objstore.Presigner
 	log     *slog.Logger
 	now     func() time.Time
 }
 
 // New creates a gateway.
-func New(cfg Config, tasks TaskLookup, presign Presigner, log *slog.Logger) (*Gateway, error) {
+func New(cfg Config, tasks TaskLookup, presign objstore.Presigner, log *slog.Logger) (*Gateway, error) {
 	u, err := url.Parse(cfg.PublicURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("storage gateway public URL %q must be an absolute http(s) URL", cfg.PublicURL)
