@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 
@@ -94,7 +95,7 @@ type OutputListing struct {
 type OutputFile struct {
 	// Path is relative to the run's output prefix, with "/" separators.
 	Path string `json:"path"`
-	// URL is the output prefix followed by Path, not percent-encoded.
+	// URL is the S3 URI with the object key percent-encoded.
 	URL string `json:"url"`
 	// Size is in bytes.
 	Size int64 `json:"size"`
@@ -444,6 +445,10 @@ func (c *RunController) listOutputFiles(ctx context.Context, run *domain.Run) (j
 	if err != nil {
 		return nil, err
 	}
+	// Keep this optional lookup within the server's 30s write timeout.
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
 	listing := OutputListing{Files: []OutputFile{}}
 	err = c.artifacts.ListObjects(ctx, bucket, prefix, func(obj objstore.ObjectInfo) bool {
 		path, ok := strings.CutPrefix(obj.Key, prefix)
@@ -454,7 +459,8 @@ func (c *RunController) listOutputFiles(ctx context.Context, run *domain.Run) (j
 			listing.Truncated = true
 			return false
 		}
-		listing.Files = append(listing.Files, OutputFile{Path: path, URL: prefixURI + path, Size: obj.Size})
+		uri := url.URL{Scheme: "s3", Host: bucket, Path: "/" + obj.Key}
+		listing.Files = append(listing.Files, OutputFile{Path: path, URL: uri.String(), Size: obj.Size})
 		return true
 	})
 	if err != nil {

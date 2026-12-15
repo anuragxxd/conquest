@@ -174,7 +174,7 @@ func TestGetRun_ListsOutputFilesForNextflowAndSnakemake(t *testing.T) {
 			}
 			want := `{"files":[` +
 				`{"path":"a.txt","url":"s3://conquest/v1/workflow-runs/run-123/outputs/a.txt","size":1},` +
-				`{"path":"counts/s 1#.tsv","url":"s3://conquest/v1/workflow-runs/run-123/outputs/counts/s 1#.tsv","size":7},` +
+				`{"path":"counts/s 1#.tsv","url":"s3://conquest/v1/workflow-runs/run-123/outputs/counts/s%201%23.tsv","size":7},` +
 				`{"path":"multiqc/report.html","url":"s3://conquest/v1/workflow-runs/run-123/outputs/multiqc/report.html","size":13}` +
 				`],"truncated":false}`
 			if string(result.Outputs) != want {

@@ -263,8 +263,8 @@ Conquest implements both GA4GH v1.1 specifications.
 
   The output prefix is the one the run was submitted with, so runs keep
   their listing when the bucket or layout version changes later. `path` is
-  relative to the output prefix, `url` is the output prefix followed by
-  `path` (not percent-encoded), and `size` is in bytes. Files are in the
+  relative to the output prefix, `url` is the S3 URI with the object key
+  percent-encoded, and `size` is in bytes. Files are in the
   order the store lists keys, which is sorted by `path` (byte order) on S3
   and MinIO. At most `CONQUEST_RUN_OUTPUTS_MAX_FILES` files are listed
   (1000 by default; `0` turns the listing off); if a run has more, `files`
